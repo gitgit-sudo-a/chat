@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "friendId": { "type": "string" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["uid", "friendId", "createdAt"]
+    },
+    "Friend": {
+      "title": "Friend",
+      "description": "A friend added by a user",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "addedAt": { "type": "timestamp" }
+      },
+      "required": ["uid", "addedAt"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "A chat session between two users",
+      "type": "object",
+      "properties": {
+        "participants": { 
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["participants", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A message within a chat",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["senderId", "text", "createdAt"]
+    },
+    "TaskList": {
+      "title": "TaskList",
+      "description": "A list of tasks",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "userId": { "type": "string" },
+        "googleTaskListId": { "type": "string" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["title", "userId", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "A task created by a user",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 500 },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "timestamp" },
+        "userId": { "type": "string" },
+        "listId": { "type": "string" },
+        "googleTaskId": { "type": "string" }
+      },
+      "required": ["title", "completed", "createdAt", "userId", "listId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile"
+    },
+    "/users/{userId}/friends/{friendId}": {
+      "schema": { "$ref": "#/entities/Friend" },
+      "description": "Friends of the user"
+    },
+    "/users/{userId}/taskLists/{listId}": {
+      "schema": { "$ref": "#/entities/TaskList" },
+      "description": "Task lists belonging to a user"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Tasks belonging to a specific user"
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/Chat" },
+      "description": "Chat sessions"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages in a chat session"
+    }
+  }
+}

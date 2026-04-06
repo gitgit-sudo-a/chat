@@ -1,0 +1,5 @@
+{
+  "name": "TaskFlow",
+  "description": "A flat-design task management app with Google Login and AI task suggestions.",
+  "requestFramePermissions": []
+}

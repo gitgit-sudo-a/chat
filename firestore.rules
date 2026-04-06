@@ -1,0 +1,148 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    function isImmutable(field) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([field]);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(userId) {
+      return hasRequiredFields(['uid', 'friendId', 'createdAt']) &&
+             hasOnlyAllowedFields(['uid', 'displayName', 'photoURL', 'friendId', 'createdAt']) &&
+             request.resource.data.uid == userId &&
+             request.resource.data.friendId is string &&
+             request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidFriend(friendUid) {
+      return hasRequiredFields(['uid', 'addedAt']) &&
+             hasOnlyAllowedFields(['uid', 'displayName', 'photoURL', 'addedAt']) &&
+             request.resource.data.uid == friendUid &&
+             request.resource.data.addedAt is timestamp;
+    }
+
+    function isValidChat() {
+      return hasRequiredFields(['participants', 'createdAt']) &&
+             hasOnlyAllowedFields(['participants', 'createdAt']) &&
+             request.resource.data.participants is list &&
+             request.resource.data.participants.size() == 2 &&
+             request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidMessage() {
+      return hasRequiredFields(['senderId', 'text', 'createdAt']) &&
+             hasOnlyAllowedFields(['senderId', 'text', 'createdAt']) &&
+             request.resource.data.senderId == request.auth.uid &&
+             isValidStringLength('text', 1, 1000) &&
+             request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidTaskList(userId) {
+      return hasRequiredFields(['title', 'userId', 'createdAt']) &&
+             hasOnlyAllowedFields(['title', 'userId', 'createdAt']) &&
+             request.resource.data.title is string &&
+             request.resource.data.userId == userId &&
+             request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidTask(userId) {
+      return hasRequiredFields(['title', 'completed', 'createdAt', 'userId', 'listId']) &&
+             hasOnlyAllowedFields(['title', 'completed', 'createdAt', 'userId', 'listId', 'notes', 'due']) &&
+             isValidStringLength('title', 1, 500) &&
+             request.resource.data.completed is bool &&
+             request.resource.data.createdAt is timestamp &&
+             request.resource.data.userId == userId &&
+             request.resource.data.listId is string;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated(); // Allow others to find by friendId
+      allow create: if isOwner(userId) && isValidUser(userId);
+      allow update: if isOwner(userId) && isValidUser(userId) && areImmutableFieldsUnchanged(['uid', 'friendId', 'createdAt']);
+      
+      match /friends/{friendUid} {
+        allow read: if isOwner(userId);
+        // Allow owner to add a friend, OR allow a user to add themselves to someone else's friend list (mutual add)
+        allow create: if (isOwner(userId) && isValidFriend(friendUid)) || 
+                         (isAuthenticated() && friendUid == request.auth.uid && userId != request.auth.uid && isValidFriend(friendUid));
+        allow update: if (isOwner(userId) && isValidFriend(friendUid) && areImmutableFieldsUnchanged(['uid', 'addedAt'])) ||
+                         (isAuthenticated() && friendUid == request.auth.uid && userId != request.auth.uid && isValidFriend(friendUid) && areImmutableFieldsUnchanged(['uid', 'addedAt']));
+        allow delete: if isOwner(userId);
+      }
+
+      match /taskLists/{listId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTaskList(userId);
+        allow update: if isOwner(userId) && isValidTaskList(userId) && isImmutable('createdAt') && isImmutable('userId');
+        allow delete: if isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTask(userId);
+        allow update: if isOwner(userId) && isValidTask(userId) && isImmutable('createdAt') && isImmutable('userId');
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /chats/{chatId} {
+      // Allow get for any authenticated user to check existence
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.participants;
+      allow create: if isAuthenticated() && request.auth.uid in request.resource.data.participants && isValidChat();
+      
+      match /messages/{messageId} {
+        // Allow read if user is in chatId string (for non-existent chats) or in participants list
+        allow read: if isAuthenticated() && (
+          chatId.contains(request.auth.uid) || 
+          (exists(/databases/$(database)/documents/chats/$(chatId)) && 
+           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants)
+        );
+        allow create: if isAuthenticated() && (
+          chatId.contains(request.auth.uid) ||
+          (exists(/databases/$(database)/documents/chats/$(chatId)) && 
+           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants)
+        ) && isValidMessage();
+      }
+    }
+  }
+}
